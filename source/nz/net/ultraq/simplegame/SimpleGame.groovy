@@ -25,13 +25,13 @@ import nz.net.ultraq.redhorizon.graphics.Image
 import nz.net.ultraq.redhorizon.graphics.Sprite
 import nz.net.ultraq.redhorizon.graphics.Window
 import nz.net.ultraq.redhorizon.graphics.imgui.DebugOverlay
-import nz.net.ultraq.redhorizon.graphics.imgui.NodeList
 import nz.net.ultraq.redhorizon.graphics.opengl.BasicShader
 import nz.net.ultraq.redhorizon.graphics.opengl.OpenGLWindow
 import nz.net.ultraq.redhorizon.input.InputEventHandler
-import nz.net.ultraq.redhorizon.scenegraph.Scene
 
+import org.joml.Matrix4f
 import org.joml.Vector3f
+import org.joml.primitives.Rectanglef
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import picocli.CommandLine
@@ -59,28 +59,30 @@ class SimpleGame implements Runnable {
 	private static final int WORLD_WIDTH = 800
 	private static final int WORLD_HEIGHT = 500
 	private static final float BUCKET_SPEED = 400f
+	private static final int BUCKET_WIDTH = 100
+	private static final int BUCKET_HEIGHT = 100
 	private static final float DROP_SPEED = 200f
 
+	// Engine/module objects
 	private Window window
-	private Camera camera
 	private BasicShader shader
-	private Image backgroundImage
-	private Image bucketImage
+	private AudioDevice audioDevice
+	private InputEventHandler inputEventHandler
+
+	// Scene objects
+	private Camera camera
+	private final Matrix4f cameraTransform = new Matrix4f()
 	private Image dropImage
 	private Sprite background
+	private Matrix4f backgroundTransform = new Matrix4f()
 	private Sprite bucket
-	private final List<Sprite> drops = []
-	private int dropCount = 1
-
-	private AudioDevice device
+	private final Vector3f bucketPosition = new Vector3f()
+	private final Matrix4f bucketTransform = new Matrix4f()
+	private final Rectanglef bucketArea = new Rectanglef()
+	private final List<Tuple3<Sprite, Matrix4f, Rectanglef>> drops = []
+	private float dropTimer
 	private Music music
 	private Sound dropSound
-
-	private Scene scene
-	private InputEventHandler inputEventHandler
-	private final Vector3f worldCursorPosition = new Vector3f()
-	private final Vector3f bucketPosition = new Vector3f()
-	private float dropTimer
 
 	@Override
 	void run() {
@@ -88,51 +90,40 @@ class SimpleGame implements Runnable {
 		BufferedInputStream musicStream = null
 
 		try {
-			scene = new Scene()
+			// Prep engine
 			window = new OpenGLWindow(800, 500, 'libGDX Simple Game')
 				.centerToScreen()
 				.scaleToFit()
 				.withVSync(true)
-			camera = new Camera(WORLD_WIDTH, WORLD_HEIGHT, window)
-				.translate(WORLD_WIDTH / 2, WORLD_HEIGHT / 2, 0)
-			scene << camera
+			shader = new BasicShader()
+			audioDevice = new OpenALAudioDevice()
+				.withMasterVolume(0.25)
 			inputEventHandler = new InputEventHandler()
 				.addInputSource(window)
-			shader = new BasicShader()
-			backgroundImage = getResourceAsStream('nz/net/ultraq/simplegame/background.png').withBufferedStream { stream ->
+
+			// Set up scene
+			camera = new Camera(WORLD_WIDTH, WORLD_HEIGHT, window)
+			cameraTransform.translate(-WORLD_WIDTH / 2, -WORLD_HEIGHT / 2, 0)
+			background = new Sprite(getResourceAsStream('nz/net/ultraq/simplegame/background.png').withBufferedStream { stream ->
 				return new Image('background.png', stream)
-			}
-			bucketImage = getResourceAsStream('nz/net/ultraq/simplegame/bucket.png').withBufferedStream { stream ->
+			})
+			bucket = new Sprite(getResourceAsStream('nz/net/ultraq/simplegame/bucket.png').withBufferedStream { stream ->
 				return new Image('bucket.png', stream)
-			}
+			})
 			dropImage = getResourceAsStream('nz/net/ultraq/simplegame/drop.png').withBufferedStream { stream ->
 				return new Image('drop.png', stream)
 			}
-
-			device = new OpenALAudioDevice()
-				.withMasterVolume(0.25)
 			musicStream = new BufferedInputStream(getResourceAsStream('nz/net/ultraq/simplegame/music.mp3'))
 			music = new Music('music.mp3', musicStream)
 				.withLooping(true)
 				.withVolume(0.5)
-			scene << music
 			dropSound = getResourceAsStream('nz/net/ultraq/simplegame/drop.mp3').withBufferedStream { stream ->
 				return new Sound('drop.mp3', stream)
 			}
-			scene << dropSound
 
-			background = new Sprite(backgroundImage).tap {
-				name = 'Background'
-			}
-			scene << background
-			bucket = new Sprite(bucketImage).tap {
-				name = 'Bucket'
-			}
-			scene << bucket
-
+			// Start the game
 			window
-				.addDebugOverlay(new DebugOverlay().withCursorTracking(camera))
-				.addNodeList(new NodeList(scene))
+				.addImGuiComponent(new DebugOverlay().withCursorTracking(camera, cameraTransform))
 				.show()
 			music.play()
 			var lastUpdateTimeMs = System.currentTimeMillis()
@@ -150,16 +141,18 @@ class SimpleGame implements Runnable {
 			}
 		}
 		finally {
+			// Close everything down
 			dropSound?.close()
 			music?.close()
 			musicStream?.close()
-			device?.close()
-			drops*.close()
+			audioDevice?.close()
+			drops.each { tuple ->
+				var drop = tuple.getV1()
+				drop.close()
+			}
 			bucket?.close()
 			background?.close()
 			dropImage?.close()
-			bucketImage?.close()
-			backgroundImage?.close()
 			shader?.close()
 			window?.close()
 		}
@@ -178,15 +171,16 @@ class SimpleGame implements Runnable {
 		}
 
 		if (inputEventHandler.keyPressed(GLFW_KEY_LEFT)) {
-			bucket.translate((float)(-BUCKET_SPEED * delta), 0, 0)
+			bucketTransform.translate((float)(-BUCKET_SPEED * delta), 0, 0)
 		}
 		if (inputEventHandler.keyPressed(GLFW_KEY_RIGHT)) {
-			bucket.translate((float)(BUCKET_SPEED * delta), 0, 0)
+			bucketTransform.translate((float)(BUCKET_SPEED * delta), 0, 0)
 		}
 		if (inputEventHandler.mouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT)) {
 			var cursorPosition = inputEventHandler.cursorPosition()
-			camera.unproject(cursorPosition.x, cursorPosition.y, worldCursorPosition)
-			bucket.translate((float)(worldCursorPosition.x - bucketPosition.x() - (bucketImage.width / 2)), 0, 0)
+			var worldCursorPosition = new Vector3f()
+			camera.unproject(cursorPosition.x, cursorPosition.y, cameraTransform, worldCursorPosition)
+			bucketTransform.translate((float)(worldCursorPosition.x - bucketPosition.x() - (BUCKET_WIDTH / 2)), 0, 0)
 		}
 	}
 
@@ -196,48 +190,48 @@ class SimpleGame implements Runnable {
 	private void logic(float delta) {
 
 		// Clamp the bucket to the screen
-		bucketPosition.set(bucket.position)
+		bucketTransform.getTranslation(bucketPosition)
 		if (bucketPosition.x() < 0) {
-			bucket.setPosition(0, 0, 0)
-			bucketPosition.set(bucket.position)
+			bucketTransform.setTranslation(0, 0, 0)
 		}
-		else if (bucketPosition.x() > WORLD_WIDTH - bucket.width) {
-			bucket.setPosition((float)(WORLD_WIDTH - bucket.width), 0, 0)
-			bucketPosition.set(bucket.position)
+		else if (bucketPosition.x() > WORLD_WIDTH - BUCKET_WIDTH) {
+			bucketTransform.setTranslation((float)(WORLD_WIDTH - BUCKET_WIDTH), 0, 0)
 		}
 
 		// Create a new drop every 1 second
 		dropTimer += delta
 		if (dropTimer > 1) {
-			var drop = new Sprite(dropImage).tap {
-				name = "Drop ${dropCount++}"
-				setPosition((float)(Math.random() * (WORLD_WIDTH - dropImage.width)), WORLD_HEIGHT, 0)
-			}
-			drops << drop
-			scene << drop
+			var drop = new Sprite(dropImage)
+			var dropX = (float)(Math.random() * (WORLD_WIDTH - dropImage.width))
+			var dropY = WORLD_HEIGHT
+			var dropTransform = new Matrix4f().setTranslation(dropX, dropY, 0)
+			var dropArea = new Rectanglef().setMin(dropX, dropY).setLengths(dropImage.width, dropImage.height)
+			drops << new Tuple3(drop, dropTransform, dropArea)
 			dropTimer -= 1
 		}
 
 		for (var iterator = drops.listIterator(); iterator.hasNext();) {
-			var drop = iterator.next()
+			var dropTuple = iterator.next()
+			var (drop, dropTransform, dropArea) = dropTuple
 
 			// Move drops down the screen
-			drop.translate(0, (float)(-DROP_SPEED * delta), 0)
+			dropTransform.translate(0, (float)(-DROP_SPEED * delta), 0)
+			dropArea.translate(0, (float)(-DROP_SPEED * delta))
 
 			// Check if this drop has been collected by the bucket
-			if (bucket.boundingArea.intersectsRectangle(drop.boundingArea)) {
+			bucketTransform.getTranslation(bucketPosition)
+			bucketArea.setMin(bucketPosition.x(), bucketPosition.y()).setLengths(BUCKET_WIDTH, BUCKET_HEIGHT)
+			if (bucketArea.intersectsRectangle(dropArea)) {
 				logger.debug('Drop collected!')
 				dropSound.play()
 				iterator.remove()
-				scene.removeChild(drop)
 				drop.close()
 			}
 
 			// Check if the drop is no longer visible
-			else if (drop.position.y() < -drop.height) {
+			else if (dropTransform.getTranslation(new Vector3f()).y < -dropImage.height) {
 				logger.debug('Drop no longer visible')
 				iterator.remove()
-				scene.removeChild(drop)
 				drop.close()
 			}
 		}
@@ -250,10 +244,13 @@ class SimpleGame implements Runnable {
 
 		window.useWindow { ->
 			shader.useShader { shaderContext ->
-				camera.update(shaderContext)
-				background.draw(shaderContext)
-				bucket.draw(shaderContext)
-				drops*.draw(shaderContext)
+				camera.render(shaderContext, cameraTransform)
+				background.render(shaderContext, backgroundTransform)
+				bucket.render(shaderContext, bucketTransform)
+				drops.each { dropTuple ->
+					var (drop, dropTransform, _) = dropTuple
+					drop.render(shaderContext, dropTransform)
+				}
 			}
 		}
 		music.update()
