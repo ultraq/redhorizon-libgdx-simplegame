@@ -200,19 +200,19 @@ class SimpleGame implements Runnable {
 		if (bucketPosition.x() < BUCKET_WIDTH / 2) {
 			bucket.setPosition(BUCKET_WIDTH / 2, bucketPosition.y(), bucketPosition.z())
 		}
-		else if (bucketPosition.x() > WORLD_WIDTH - (BUCKET_WIDTH / 2)) {
-			bucket.setPosition(WORLD_WIDTH - (BUCKET_WIDTH / 2), bucketPosition.y(), bucketPosition.z())
+		else if (bucketPosition.x() > WORLD_WIDTH - BUCKET_WIDTH / 2) {
+			bucket.setPosition(WORLD_WIDTH - BUCKET_WIDTH / 2, bucketPosition.y(), bucketPosition.z())
 		}
 
 		// Create a new drop every 1 second
 		dropTimer += delta
 		if (dropTimer > 1) {
-			var dropX = (Math.random() * (WORLD_WIDTH - DROP_WIDTH)) + DROP_WIDTH / 2 as float
+			var dropX = Math.random() * (WORLD_WIDTH - DROP_WIDTH) + DROP_WIDTH / 2 as float
 			var dropY = WORLD_HEIGHT + DROP_HEIGHT / 2 as float
 			var drop = new Sprite(dropImage)
 				.translate(dropX, dropY)
 			var dropArea = new Rectanglef().setMin(0, 0).setLengths(DROP_WIDTH, DROP_HEIGHT)
-				.translate(dropX - (DROP_WIDTH / 2) as float, dropY - (DROP_HEIGHT / 2) as float)
+				.translate(dropX - DROP_WIDTH / 2 as float, dropY - DROP_HEIGHT / 2 as float)
 			drops << new Tuple2(drop, dropArea)
 			dropTimer -= 1
 		}
@@ -237,7 +237,7 @@ class SimpleGame implements Runnable {
 			}
 
 			// Check if the drop is no longer visible
-			else if (drop.position.y() < -dropImage.height) {
+			else if (drop.position.y() < -DROP_HEIGHT) {
 				logger.debug('Drop no longer visible')
 				iterator.remove()
 				drop.close()
