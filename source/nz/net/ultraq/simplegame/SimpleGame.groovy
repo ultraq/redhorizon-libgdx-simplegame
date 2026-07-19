@@ -19,26 +19,27 @@ package nz.net.ultraq.simplegame
 import nz.net.ultraq.redhorizon.audio.AudioDevice
 import nz.net.ultraq.redhorizon.audio.Music
 import nz.net.ultraq.redhorizon.audio.Sound
-import nz.net.ultraq.redhorizon.audio.openal.OpenALAudioDevice
 import nz.net.ultraq.redhorizon.graphics.Camera
 import nz.net.ultraq.redhorizon.graphics.Framebuffer
 import nz.net.ultraq.redhorizon.graphics.Image
 import nz.net.ultraq.redhorizon.graphics.Sprite
 import nz.net.ultraq.redhorizon.graphics.Window
-import nz.net.ultraq.redhorizon.graphics.imgui.CursorTrackingOverlayModule
 import nz.net.ultraq.redhorizon.graphics.imgui.DebugOverlay
 import nz.net.ultraq.redhorizon.graphics.opengl.BasicShader
-import nz.net.ultraq.redhorizon.graphics.opengl.OpenGLFramebuffer
-import nz.net.ultraq.redhorizon.graphics.opengl.OpenGLWindow
 import nz.net.ultraq.redhorizon.input.InputEventHandler
+import nz.net.ultraq.redhorizon.runtime.Application
+import nz.net.ultraq.redhorizon.runtime.Runtime
+import nz.net.ultraq.redhorizon.runtime.utilities.VersionReader
+import nz.net.ultraq.redhorizon.scenegraph.Scene
+import static nz.net.ultraq.redhorizon.runtime.ScopedValues.RESOURCE_MANAGER
 
-import org.joml.Vector3f
 import org.joml.primitives.Rectanglef
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import picocli.CommandLine
 import picocli.CommandLine.Command
-import static org.lwjgl.glfw.GLFW.*
+
+import java.util.concurrent.Callable
 
 /**
  * Entry point to the simple game example.
@@ -46,23 +47,16 @@ import static org.lwjgl.glfw.GLFW.*
  * @author Emanuel Rabina
  */
 @Command(name = 'libgdx-simple-game')
-class SimpleGame implements Runnable {
+class SimpleGame extends Application implements Callable<Integer> {
 
-	static {
-		System.setProperty('org.lwjgl.system.stackSize', '20480')
-	}
+	private static final Logger logger = LoggerFactory.getLogger(SimpleGame)
 
 	static void main(String[] args) {
 		System.exit(new CommandLine(new SimpleGame()).execute(args))
 	}
 
-	private static final Logger logger = LoggerFactory.getLogger(SimpleGame)
-
 	private static final int WORLD_WIDTH = 800
 	private static final int WORLD_HEIGHT = 500
-	private static final float BUCKET_SPEED = 400f
-	private static final int BUCKET_WIDTH = 100
-	private static final int BUCKET_HEIGHT = 100
 	private static final int DROP_WIDTH = 100
 	private static final int DROP_HEIGHT = 100
 	private static final float DROP_SPEED = 200f
@@ -86,108 +80,35 @@ class SimpleGame implements Runnable {
 	private Sound dropSound
 	private DebugOverlay debugOverlay
 
-	@Override
-	void run() {
+	SimpleGame() {
 
-		BufferedInputStream musicStream = null
-
-		try {
-			// Prep engine
-			window = new OpenGLWindow(800, 500, 'libGDX Simple Game')
-				.centerToScreen()
-				.scaleToFit()
-				.withVSync(true)
-			shader = new BasicShader()
-			sceneFramebuffer = new OpenGLFramebuffer(WORLD_WIDTH, WORLD_HEIGHT)
-			audioDevice = new OpenALAudioDevice()
-				.withMasterVolume(0.25)
-			inputEventHandler = new InputEventHandler()
-				.addInputSource(window)
-
-			// Set up scene
-			camera = new Camera(WORLD_WIDTH, WORLD_HEIGHT, window)
-				.translate(WORLD_WIDTH / 2, WORLD_HEIGHT / 2)
-			background = new Sprite(getResourceAsStream('nz/net/ultraq/simplegame/background.png').withBufferedStream { stream ->
-				return new Image('background.png', stream)
-			})
-				.translate(WORLD_WIDTH / 2, WORLD_HEIGHT / 2)
-			bucket = new Sprite(getResourceAsStream('nz/net/ultraq/simplegame/bucket.png').withBufferedStream { stream ->
-				return new Image('bucket.png', stream)
-			})
-				.translate(BUCKET_WIDTH / 2, BUCKET_HEIGHT / 2)
-			dropImage = getResourceAsStream('nz/net/ultraq/simplegame/drop.png').withBufferedStream { stream ->
-				return new Image('drop.png', stream)
-			}
-			musicStream = new BufferedInputStream(getResourceAsStream('nz/net/ultraq/simplegame/music.mp3'))
-			music = new Music('music.mp3', musicStream)
-				.withLooping(true)
-				.withVolume(0.5)
-			dropSound = getResourceAsStream('nz/net/ultraq/simplegame/drop.mp3').withBufferedStream { stream ->
-				return new Sound('drop.mp3', stream)
-			}
-			debugOverlay = new DebugOverlay()
-				.addModule(new CursorTrackingOverlayModule(window, camera))
-
-			// Start the game
-			window.show()
-			music.play()
-			var lastUpdateTimeMs = System.currentTimeMillis()
-
-			while (!window.shouldClose()) {
-				var currentTimeMs = System.currentTimeMillis()
-				var delta = (currentTimeMs - lastUpdateTimeMs) / 1000 as float
-
-				input(delta)
-				logic(delta)
-				render()
-
-				lastUpdateTimeMs = currentTimeMs
-				Thread.yield()
-			}
-		}
-		finally {
-			// Close everything down
-			dropSound?.close()
-			music?.close()
-			musicStream?.close()
-			audioDevice?.close()
-			drops.each { tuple ->
-				var (drop, _) = tuple
-				drop.close()
-			}
-			bucket?.close()
-			background?.close()
-			dropImage?.close()
-			sceneFramebuffer?.close()
-			shader?.close()
-			window?.close()
-		}
+		super('libGDX Simple Game', new VersionReader('simplegame.properties').read())
 	}
 
-	/**
-	 * Process input events.
-	 */
-	private void input(float delta) {
+	@Override
+	Integer call() {
 
-		if (inputEventHandler.keyPressed(GLFW_KEY_ESCAPE, true)) {
-			window.shouldClose(true)
-		}
-		if (inputEventHandler.keyPressed(GLFW_KEY_V, true)) {
-			window.toggleVSync()
-		}
+		return new Runtime(this)
+			.withLwjglStackSize(20480)
+			.withAudioMasterVolume(0.25f)
+			.withWindowWidth(800)
+			.withWindowHeight(500)
+			.execute()
+	}
 
-		if (inputEventHandler.keyPressed(GLFW_KEY_LEFT)) {
-			bucket.translate(-BUCKET_SPEED * delta as float, 0, 0)
-		}
-		if (inputEventHandler.keyPressed(GLFW_KEY_RIGHT)) {
-			bucket.translate(BUCKET_SPEED * delta as float, 0, 0)
-		}
-		if (inputEventHandler.mouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT)) {
-			var cursorPosition = inputEventHandler.cursorPosition()
-			var worldCursorPosition = new Vector3f()
-			camera.unproject(cursorPosition.x(), cursorPosition.y(), worldCursorPosition)
-			bucket.translate(worldCursorPosition.x - bucket.position.x() as float, 0, 0)
-		}
+	@Override
+	Scene configureScene(Scene scene) {
+
+		var resourceManager = RESOURCE_MANAGER.get()
+
+		return scene
+			.addChild(new Sprite(resourceManager.loadImage('background.png')))
+			.addChild(resourceManager.loadMusic('music.mp3')
+				.withLooping(true)
+				.withVolume(0.5))
+			.addChild(new Bucket()
+				.translate(0f, -350f))
+			.addChild(new DropSpawner())
 	}
 
 	/**
