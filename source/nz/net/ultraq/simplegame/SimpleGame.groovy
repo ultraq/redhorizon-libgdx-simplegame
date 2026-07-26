@@ -16,10 +16,14 @@
 
 package nz.net.ultraq.simplegame
 
-import nz.net.ultraq.redhorizon.audio.AudioDevice
+import nz.net.ultraq.redhorizon.audio.Device
+import nz.net.ultraq.redhorizon.audio.Listener
 import nz.net.ultraq.redhorizon.audio.Music
 import nz.net.ultraq.redhorizon.audio.Sound
-import nz.net.ultraq.redhorizon.audio.openal.OpenALAudioDevice
+import nz.net.ultraq.redhorizon.audio.Source
+import nz.net.ultraq.redhorizon.audio.openal.OpenALDevice
+import nz.net.ultraq.redhorizon.audio.openal.OpenALListener
+import nz.net.ultraq.redhorizon.audio.openal.OpenALSource
 import nz.net.ultraq.redhorizon.graphics.Camera
 import nz.net.ultraq.redhorizon.graphics.Framebuffer
 import nz.net.ultraq.redhorizon.graphics.Image
@@ -71,7 +75,8 @@ class SimpleGame implements Runnable {
 	private Window window
 	private BasicShader shader
 	private Framebuffer sceneFramebuffer
-	private AudioDevice audioDevice
+	private Device device
+	private Listener listener
 	private InputEventHandler inputEventHandler
 
 	// Scene objects
@@ -83,7 +88,8 @@ class SimpleGame implements Runnable {
 	private final List<Tuple2<Sprite, Rectanglef>> drops = []
 	private float dropTimer
 	private Music music
-	private Sound dropSound
+	private Source musicSource
+	private Source dropSoundSource
 	private DebugOverlay debugOverlay
 
 	@Override
@@ -99,8 +105,9 @@ class SimpleGame implements Runnable {
 				.withVSync(true)
 			shader = new BasicShader()
 			sceneFramebuffer = new OpenGLFramebuffer(WORLD_WIDTH, WORLD_HEIGHT)
-			audioDevice = new OpenALAudioDevice()
-				.withMasterVolume(0.25)
+			device = new OpenALDevice()
+			listener = new OpenALListener()
+				.withGain(0.25f)
 			inputEventHandler = new InputEventHandler()
 				.addInputSource(window)
 
@@ -120,17 +127,20 @@ class SimpleGame implements Runnable {
 			}
 			musicStream = new BufferedInputStream(getResourceAsStream('nz/net/ultraq/simplegame/music.mp3'))
 			music = new Music('music.mp3', musicStream)
+			musicSource = new OpenALSource()
 				.withLooping(true)
 				.withVolume(0.5)
-			dropSound = getResourceAsStream('nz/net/ultraq/simplegame/drop.mp3').withBufferedStream { stream ->
-				return new Sound('drop.mp3', stream)
+			music.update(musicSource)
+			dropSoundSource = getResourceAsStream('nz/net/ultraq/simplegame/drop.mp3').withBufferedStream { stream ->
+				var sound = new Sound('drop.mp3', stream)
+				return new OpenALSource().attachBuffer(sound.buffer)
 			}
 			debugOverlay = new DebugOverlay()
 				.addModule(new CursorTrackingOverlayModule(window, camera))
 
 			// Start the game
 			window.show()
-			music.play()
+			musicSource.play()
 			var lastUpdateTimeMs = System.currentTimeMillis()
 
 			while (!window.shouldClose()) {
@@ -147,10 +157,11 @@ class SimpleGame implements Runnable {
 		}
 		finally {
 			// Close everything down
-			dropSound?.close()
+			dropSoundSource?.close()
+			musicSource?.close()
 			music?.close()
 			musicStream?.close()
-			audioDevice?.close()
+			device?.close()
 			drops.each { tuple ->
 				var (drop, _) = tuple
 				drop.close()
@@ -211,7 +222,7 @@ class SimpleGame implements Runnable {
 			var dropY = WORLD_HEIGHT + DROP_HEIGHT / 2 as float
 			var drop = new Sprite(dropImage)
 				.translate(dropX, dropY)
-			var dropArea = new Rectanglef().setMin(0, 0).setLengths(DROP_WIDTH, DROP_HEIGHT)
+			var dropArea = new Rectanglef(0, 0, DROP_WIDTH, DROP_HEIGHT)
 				.translate(dropX - DROP_WIDTH / 2 as float, dropY - DROP_HEIGHT / 2 as float)
 			drops << new Tuple2(drop, dropArea)
 			dropTimer -= 1
@@ -231,7 +242,7 @@ class SimpleGame implements Runnable {
 				.translate(-BUCKET_WIDTH / 2, -BUCKET_HEIGHT / 2)
 			if (bucketArea.intersectsRectangle(dropArea)) {
 				logger.debug('Drop collected!')
-				dropSound.play()
+				dropSoundSource.play()
 				iterator.remove()
 				drop.close()
 			}
@@ -270,6 +281,6 @@ class SimpleGame implements Runnable {
 			}
 			.end()
 
-		music.update()
+		music.update(musicSource)
 	}
 }
