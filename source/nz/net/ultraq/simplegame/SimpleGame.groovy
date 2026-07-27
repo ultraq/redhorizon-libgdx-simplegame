@@ -17,12 +17,10 @@
 package nz.net.ultraq.simplegame
 
 import nz.net.ultraq.redhorizon.audio.Device
-import nz.net.ultraq.redhorizon.audio.Listener
 import nz.net.ultraq.redhorizon.audio.Music
 import nz.net.ultraq.redhorizon.audio.Sound
 import nz.net.ultraq.redhorizon.audio.Source
 import nz.net.ultraq.redhorizon.audio.openal.OpenALDevice
-import nz.net.ultraq.redhorizon.audio.openal.OpenALListener
 import nz.net.ultraq.redhorizon.audio.openal.OpenALSource
 import nz.net.ultraq.redhorizon.graphics.Camera
 import nz.net.ultraq.redhorizon.graphics.Framebuffer
@@ -76,7 +74,6 @@ class SimpleGame implements Runnable {
 	private BasicShader shader
 	private Framebuffer sceneFramebuffer
 	private Device device
-	private Listener listener
 	private InputEventHandler inputEventHandler
 
 	// Scene objects
@@ -106,8 +103,6 @@ class SimpleGame implements Runnable {
 			shader = new BasicShader()
 			sceneFramebuffer = new OpenGLFramebuffer(WORLD_WIDTH, WORLD_HEIGHT)
 			device = new OpenALDevice()
-			listener = new OpenALListener()
-				.withGain(0.25f)
 			inputEventHandler = new InputEventHandler()
 				.addInputSource(window)
 
@@ -128,12 +123,14 @@ class SimpleGame implements Runnable {
 			musicStream = new BufferedInputStream(getResourceAsStream('nz/net/ultraq/simplegame/music.mp3'))
 			music = new Music('music.mp3', musicStream)
 			musicSource = new OpenALSource()
+				.withGain(0.125)
 				.withLooping(true)
-				.withVolume(0.5)
 			music.update(musicSource)
 			dropSoundSource = getResourceAsStream('nz/net/ultraq/simplegame/drop.mp3').withBufferedStream { stream ->
 				var sound = new Sound('drop.mp3', stream)
-				return new OpenALSource().attachBuffer(sound.buffer)
+				return new OpenALSource()
+					.withGain(0.25)
+					.attachBuffer(sound.buffer)
 			}
 			debugOverlay = new DebugOverlay()
 				.addModule(new CursorTrackingOverlayModule(window, camera))
